@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.myspoti.engine.R
+import com.music.spotui.data.preferences.PlayerButtonsPref
 import com.music.spotui.di.Haptics
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.extensions.ExtensionAudio
@@ -814,7 +815,7 @@ internal fun TransportRow(
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TransportGlyph(
+        if (PlayerButtonsPref.shown(PlayerButtonsPref.Button.PREVIOUS)) TransportGlyph(
             iconRes = R.drawable.ic_bc_previous,
             contentDescription = stringResource(R.string.immersive_player_previous),
             size = skipSize,
@@ -823,7 +824,7 @@ internal fun TransportRow(
             kickDirection = -1,
             onClick = onPrevious,
         )
-        com.music.spotui.ui.components.LoadedFade(isLoading) { loading ->
+        if (PlayerButtonsPref.shown(PlayerButtonsPref.Button.PLAY_PAUSE)) com.music.spotui.ui.components.LoadedFade(isLoading) { loading ->
             if (loading) {
                 Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
@@ -842,7 +843,7 @@ internal fun TransportRow(
                 )
             }
         }
-        TransportGlyph(
+        if (PlayerButtonsPref.shown(PlayerButtonsPref.Button.NEXT)) TransportGlyph(
             iconRes = R.drawable.ic_bc_next,
             contentDescription = stringResource(R.string.immersive_player_next),
             size = skipSize,
@@ -1090,7 +1091,7 @@ internal fun PlayerActionRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = edgeInset),
             contentAlignment = Alignment.CenterStart,
         ) {
-            AnimatedVisibility(
+            if (PlayerButtonsPref.shown(PlayerButtonsPref.Button.LYRICS)) AnimatedVisibility(
                 visible = !queueOpen,
                 enter = fadeIn(tween(180, delayMillis = 120)),
                 exit = fadeOut(tween(120)),
@@ -1105,6 +1106,9 @@ internal fun PlayerActionRow(
             }
             if (capsule) {
                 val showPill = queueOpen || alwaysModes
+                val shuffleOn = PlayerButtonsPref.shown(PlayerButtonsPref.Button.SHUFFLE)
+                val repeatOn = PlayerButtonsPref.shown(PlayerButtonsPref.Button.REPEAT)
+                val devicesOn = PlayerButtonsPref.shown(PlayerButtonsPref.Button.DEVICES)
                 AnimatedContent(
                     modifier = Modifier.layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints.copy(minWidth = 0))
@@ -1121,8 +1125,8 @@ internal fun PlayerActionRow(
                     label = "playerBottomCenter",
                 ) { pillMode ->
                     if (pillMode) {
-                        Pill {
-                            PillSegment(
+                        if (shuffleOn || repeatOn || devicesOn) Pill {
+                            if (shuffleOn) PillSegment(
                                 icon = if (smartEnabled) Icons.Rounded.AutoAwesome else BitChordPlayerIcons.Shuffle,
                                 contentDescription = stringResource(
                                     when {
@@ -1134,8 +1138,8 @@ internal fun PlayerActionRow(
                                 onClick = onToggleShuffle,
                                 highlighted = shuffleEnabled,
                             )
-                            PillDivider()
-                            PillSegment(
+                            if (shuffleOn && repeatOn) PillDivider()
+                            if (repeatOn) PillSegment(
                                 icon = when (repeatMode) {
                                     ImmersiveRepeat.ONE -> null
                                     ImmersiveRepeat.ONCE -> RepeatIcons.once
@@ -1151,15 +1155,15 @@ internal fun PlayerActionRow(
                                 onClick = onCycleRepeat,
                                 highlighted = repeatMode != ImmersiveRepeat.OFF,
                             )
-                            PillDivider()
-                            PillSegment(
+                            if (devicesOn && (shuffleOn || repeatOn)) PillDivider()
+                            if (devicesOn) PillSegment(
                                 icon = if (deviceActive) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                                 contentDescription = stringResource(R.string.immersive_player_devices),
                                 onClick = onOpenDevices,
                                 highlighted = deviceActive,
                             )
                         }
-                    } else {
+                    } else if (devicesOn) {
                         BottomGlyph(
                             icon = if (deviceActive) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                             contentDescription = stringResource(R.string.immersive_player_devices),
@@ -1169,7 +1173,7 @@ internal fun PlayerActionRow(
                     }
                 }
             }
-            Box(Modifier.align(Alignment.CenterEnd)) {
+            if (PlayerButtonsPref.shown(PlayerButtonsPref.Button.QUEUE)) Box(Modifier.align(Alignment.CenterEnd)) {
                 BottomGlyph(
                     icon = BitChordPlayerIcons.Queue,
                     contentDescription = stringResource(if (queueOpen) R.string.immersive_player_queue_close else R.string.immersive_player_queue),
