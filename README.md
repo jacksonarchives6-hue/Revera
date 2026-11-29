@@ -1,5 +1,4 @@
 # Revera
-
 Revera is an independent community fork of Orpheon / Myspoti. Original credits and GPL-3.0 licensing are preserved.
 
 This is the **caruno-git fork** of [kota-zo/Orpheon](https://github.com/kota-zo/Orpheon), formerly Myspoti. Original authorship and GPL-3.0 notices are retained.
