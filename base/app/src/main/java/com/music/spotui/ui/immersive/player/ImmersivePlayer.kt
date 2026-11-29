@@ -106,6 +106,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -179,7 +180,15 @@ internal val PLAYER_MAX_WIDTH = 560.dp
 private const val PANEL_TRAVEL_MS = com.music.spotui.ui.immersive.motion.ImmersiveMotion.LONG_MS
 
 private val ArtCorner = RoundedCornerShape(8.dp)
-private const val HERO_FADE_FRACTION = 0.42f
+private const val HERO_FADE_FRACTION = 0.5f
+
+/** The hero's fade, eased (smoothstep) rather than linear: no visible edge where the sharp cover ends. */
+private val HERO_FADE_STEPS = 8
+private fun heroFadeStops(share: Float): Array<Pair<Float, Color>> = Array(HERO_FADE_STEPS + 1) { i ->
+    val t = i / HERO_FADE_STEPS.toFloat()
+    val eased = t * t * (3f - 2f * t)
+    t to Color.Black.copy(alpha = 1f - share * eased)
+}
 private const val MIX_BEAT_GROW = 0.025f
 
 /** What the middle of the player shows. */
@@ -678,6 +687,7 @@ fun ImmersivePlayer(
         val landscape = window.playerSideBySide(maxWidth, maxHeight)
         val sidePane = window.large && maxWidth >= SIDE_PANE_MIN_WIDTH
         val playerWidth = maxWidth
+        val playerHeight = maxHeight
         PlayerBackdrop(palette, outgoingPalette, blend, state.coverUrl, shownCoverUrl, portrait = !landscape)
         if (canvasUrl != null) {
             com.music.spotui.ui.screens.CanvasVideo(
@@ -765,6 +775,20 @@ fun ImmersivePlayer(
                     fun titleStart(): Dp = lerp(0.dp, THUMB_SIZE + 12.dp, p())
                     val scrolls by remember { derivedStateOf { collapse.value < 0.01f } }
 
+                    // Full-screen cover: the same cover, blurred, under the part that fades away, and
+                    // carried on (mirrored) below it to the bottom of the screen: the sharp cover
+                    // dissolves into itself instead of into the player's mesh backdrop.
+                    if (heroMode) {
+                        HeroCoverBlur(
+                            url = shownCoverUrl,
+                            width = maxWidth,
+                            top = -heroBleedTop,
+                            heroHeight = heroBleedTop + heroBottomInBox,
+                            screenHeight = playerHeight,
+                            visibility = { (1f - p()) * (1f - canvasOpen.value) },
+                        )
+                    }
+
                     val panelAlpha = { ((p() - 0.6f) / 0.4f).coerceIn(0f, 1f) }
                     Crossfade(
                         targetState = panel,
@@ -807,7 +831,7 @@ fun ImmersivePlayer(
                                     if (fadeShare > 0.005f) {
                                         drawRect(
                                             brush = Brush.verticalGradient(
-                                                colors = listOf(Color.Black, Color.Black.copy(alpha = 1f - fadeShare)),
+                                                *heroFadeStops(fadeShare),
                                                 startY = size.height * (1f - HERO_FADE_FRACTION),
                                                 endY = size.height,
                                             ),
@@ -1105,14 +1129,111 @@ private fun PlayerBackdrop(
     }
 }
 
-private object BackdropBlurTransformation : com.bumptech.glide.load.resource.bitmap.BitmapTransformation() {
-    private val ID_BYTES = "revera.backdrop.blur.v1".toByteArray(Charsets.UTF_8)
+/**
+ * The full-screen cover's blurred twin: the cover (same crop as the sharp one, so the two line up
+ * pixel for pixel where it fades) from the top of the screen, then its mirror image under it,
+ * stretched down to the bottom of the screen. A mirror is continuous at the seam, so there is no
+ * edge to see; the controls sit on it with a light shade for the words.
+ *
+ * [top] is where the sharp cover starts, relative to the box this is placed in (above it: the
+ * cover bleeds under the status bar), [heroHeight] how tall it is.
+ */
+@OptIn(ExperimentalGlideComposeApi::class)
+@Composable
+private fun HeroCoverBlur(
+    url: String,
+    width: Dp,
+    top: Dp,
+    heroHeight: Dp,
+    screenHeight: Dp,
+    visibility: () -> Float,
+) {
+    if (url.isBlank() || heroHeight <= 0.dp) return
+    // The mirror only has to reach the bottom of the screen.
+    val belowHeight = (screenHeight - heroHeight).coerceAtLeast(0.dp)
+    val totalHeight = heroHeight + belowHeight
+    val stretch = if (belowHeight > 0.dp) belowHeight / heroHeight else 1f
+    val saturate = remember { ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.2f) }) }
+    // Sized and placed by hand (as the cover's own box is): it starts above the box it sits in and
+    // reaches below it.
+    Box(
+        Modifier
+            .offset(y = top)
+            .layout { measurable, _ ->
+                val w = width.roundToPx()
+                val h = totalHeight.roundToPx()
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) { placeable.place(0, 0) }
+            }
+            .graphicsLayer { alpha = visibility().coerceIn(0f, 1f) },
+    ) {
+        Crossfade(targetState = url, animationSpec = tween(450), modifier = Modifier.fillMaxSize(), label = "heroBlur") { shown ->
+            Box(Modifier.fillMaxSize()) {
+                // The cover, blurred, where the sharp one is.
+                GlideImage(
+                    model = shown,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = saturate,
+                    modifier = Modifier.fillMaxWidth().height(heroHeight),
+                    requestBuilderTransform = { it.override(HERO_BLUR_DECODE_PX).transform(HeroBlurTransformation) },
+                )
+                // ... and its mirror under it, stretched to the bottom of the screen.
+                Box(
+                    Modifier
+                        .offset(y = heroHeight)
+                        .fillMaxWidth()
+                        .height(heroHeight)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            scaleY = stretch
+                        },
+                ) {
+                    GlideImage(
+                        model = shown,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = saturate,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f },
+                        requestBuilderTransform = { it.override(HERO_BLUR_DECODE_PX).transform(HeroBlurTransformation) },
+                    )
+                }
+                // A light shade that deepens down the page, so the title and the controls read.
+                Box(
+                    Modifier
+                        .offset(y = heroHeight * 0.55f)
+                        .fillMaxWidth()
+                        .height((totalHeight - heroHeight * 0.55f).coerceAtLeast(0.dp))
+                        .background(HeroBlurShade),
+                )
+            }
+        }
+    }
+}
+
+private const val HERO_BLUR_DECODE_PX = 128
+
+private val HeroBlurShade = Brush.verticalGradient(
+    0.00f to Color.Transparent,
+    0.35f to Color.Black.copy(alpha = 0.18f),
+    1.00f to Color.Black.copy(alpha = 0.42f),
+)
+
+/** The blur of the full-screen cover's twin: lighter than the backdrop's, so it still reads as the cover. */
+private val HeroBlurTransformation = BoxBlurTransformation(radius = 6)
+
+private val BackdropBlurTransformation = BoxBlurTransformation(radius = 10)
+
+private class BoxBlurTransformation(private val radius: Int) : com.bumptech.glide.load.resource.bitmap.BitmapTransformation() {
+    // radius 10 keeps the id the backdrop's cached blurs were saved under.
+    private val ID_BYTES = (if (radius == 10) "revera.backdrop.blur.v1" else "revera.cover.blur.v1.r$radius")
+        .toByteArray(Charsets.UTF_8)
 
     override fun updateDiskCacheKey(messageDigest: java.security.MessageDigest) {
         messageDigest.update(ID_BYTES)
     }
 
-    override fun equals(other: Any?): Boolean = other === this
+    override fun equals(other: Any?): Boolean = other is BoxBlurTransformation && other.radius == radius
     override fun hashCode(): Int = ID_BYTES.contentHashCode()
 
     override fun transform(
@@ -1130,8 +1251,8 @@ private object BackdropBlurTransformation : com.bumptech.glide.load.resource.bit
         val b = IntArray(w * h)
         src.getPixels(a, 0, w, 0, 0, w, h)
         if (src !== toTransform) src.recycle()
-        boxBlur(a, b, w, h, radius = 10)
-        boxBlur(b, a, w, h, radius = 10)
+        boxBlur(a, b, w, h, radius)
+        boxBlur(b, a, w, h, radius)
         out.setPixels(a, 0, w, 0, 0, w, h)
         return out
     }
