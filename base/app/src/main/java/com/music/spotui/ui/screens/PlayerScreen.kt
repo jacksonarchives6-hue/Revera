@@ -510,10 +510,12 @@ fun PlayerScreen(navController: NavController) {
             ) {
             val artSide = if (immersive) screenHeight
                 else minOf(contentWidth, maxHeight).coerceAtLeast(0.dp)
-            // The cover: the width less its 24dp margins, or all the height when that is shorter.
+            // The cover: the width less its side margins, or all the height when that is shorter.
             // The margins used to be taken off the height-bound side too, a cover 48dp smaller
-            // than the room it had on most phones (reported: it looks small).
-            val coverInset = ((artSide - minOf(contentWidth - 48.dp, maxHeight)) / 2).coerceAtLeast(0.dp)
+            // than the room it had on most phones (reported: it looks small). They are now
+            // CLASSIC_COVER_MARGIN a side, as the official app has them: the artwork reaches
+            // wider than the 24dp text and seek bar below it.
+            val coverInset = ((artSide - minOf(contentWidth - CLASSIC_COVER_MARGIN * 2, maxHeight)) / 2).coerceAtLeast(0.dp)
             Box(modifier = Modifier.size(artSide).pointerInput(immersive, videoOn, canvasOn) {
                 detectTapGestures(onTap = {
                     // A tap on a Canvas hides the rest to show the whole clip. A plain cover has
@@ -1766,6 +1768,9 @@ internal fun CanvasVideo(url: String, playing: Boolean, onFirstFrame: () -> Unit
 
 /** Cover to Canvas cross-fade. */
 private const val CANVAS_FADE_MS = 680
+
+/** The classic player's cover margin on each side (the official app's: a big, near-full-width sleeve). */
+private val CLASSIC_COVER_MARGIN = 16.dp
 
 /** How much of the lyrics card shows under the buttons (its 8dp margin included). */
 private const val PLAYER_PEEK_DP = 65
