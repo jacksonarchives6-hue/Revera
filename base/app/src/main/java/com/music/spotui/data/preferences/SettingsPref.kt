@@ -442,6 +442,39 @@ object ImmersivePlayerCoverPref {
     }
 }
 
+/**
+ * One switch per button of the Immersive player (all on by default): the heart, the "..." menu,
+ * previous / play / next, lyrics, queue, shuffle, repeat and the devices button. A hidden button
+ * is simply not drawn; Settings > Player buttons brings it back.
+ */
+object PlayerButtonsPref {
+    enum class Button(val key: String) {
+        LIKE("like"), MORE("more"), PREVIOUS("previous"), PLAY_PAUSE("play_pause"), NEXT("next"),
+        LYRICS("lyrics"), QUEUE("queue"), SHUFFLE("shuffle"), REPEAT("repeat"), DEVICES("devices"),
+    }
+
+    private fun storeKey(b: Button) = "player_button_" + b.key
+
+    private val state = androidx.compose.runtime.mutableStateMapOf<Button, Boolean>().also { m ->
+        val p = prefs(com.music.spotui.di.Graph.app)
+        Button.entries.forEach { m[it] = p.getBoolean(storeKey(it), true) }
+    }
+
+    fun shown(b: Button): Boolean = state[b] ?: true
+
+    fun set(b: Button, value: Boolean) {
+        state[b] = value
+        prefs(com.music.spotui.di.Graph.app).edit().putBoolean(storeKey(b), value).apply()
+    }
+
+    /** Every button on, or every button off. */
+    fun setAll(value: Boolean) {
+        val edit = prefs(com.music.spotui.di.Graph.app).edit()
+        Button.entries.forEach { state[it] = value; edit.putBoolean(storeKey(it), value) }
+        edit.apply()
+    }
+}
+
 object PlayerSourceLinePref {
     private const val KEY = "player_source_line"
     var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
@@ -539,3 +572,4 @@ object SongPipPref {
         prefs(c).edit().putBoolean(KEY, value).apply()
     }
 }
+ 
