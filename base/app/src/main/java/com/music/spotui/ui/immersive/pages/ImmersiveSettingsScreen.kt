@@ -1139,6 +1139,17 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
                 }
             }
         }
+        if (look == com.music.spotui.data.preferences.Look.IMMERSIVE) immersiveGroup("player-buttons", headerRes = R.string.player_buttons_header, footerRes = R.string.player_buttons_footer) {
+            for (b in com.music.spotui.data.preferences.PlayerButtonsPref.Button.entries) row {
+                ImmersiveSwitchRow(
+                    stringResource(playerButtonLabel(b)),
+                    checked = com.music.spotui.data.preferences.PlayerButtonsPref.shown(b),
+                    onChecked = { com.music.spotui.data.preferences.PlayerButtonsPref.set(b, it) },
+                )
+            }
+            row { ImmersiveGroupRow(stringResource(R.string.player_buttons_show_all), onClick = { com.music.spotui.data.preferences.PlayerButtonsPref.setAll(true) }) }
+            row { ImmersiveGroupRow(stringResource(R.string.player_buttons_hide_all), onClick = { com.music.spotui.data.preferences.PlayerButtonsPref.setAll(false) }) }
+        }
         immersiveGroup("layout") {
             row {
                 ImmersiveGroupRow(
@@ -1155,6 +1166,19 @@ private fun DisplayPage(open: (SettingsPage) -> Unit, back: () -> Unit) {
             }
         }
     }
+}
+
+private fun playerButtonLabel(b: com.music.spotui.data.preferences.PlayerButtonsPref.Button): Int = when (b) {
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.LIKE -> R.string.player_button_like
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.MORE -> R.string.player_button_more
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.PREVIOUS -> R.string.player_button_previous
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.PLAY_PAUSE -> R.string.player_button_play_pause
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.NEXT -> R.string.player_button_next
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.LYRICS -> R.string.player_button_lyrics
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.QUEUE -> R.string.player_button_queue
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.SHUFFLE -> R.string.player_button_shuffle
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.REPEAT -> R.string.player_button_repeat
+    com.music.spotui.data.preferences.PlayerButtonsPref.Button.DEVICES -> R.string.player_button_devices
 }
 
 private fun rotationLabel(mode: String): Int = when (mode) {
