@@ -687,8 +687,18 @@ fun ImmersivePlayer(
         val landscape = window.playerSideBySide(maxWidth, maxHeight)
         val sidePane = window.large && maxWidth >= SIDE_PANE_MIN_WIDTH
         val playerWidth = maxWidth
-        val playerHeight = maxHeight
+        var heroTwinHeight by remember { mutableStateOf(0.dp) }
         PlayerBackdrop(palette, outgoingPalette, blend, state.coverUrl, shownCoverUrl, portrait = !landscape)
+        // Full-screen cover: the same cover, blurred, behind everything and carried on (mirrored)
+        // below the sharp one to the bottom of the screen: the sharp cover dissolves into itself
+        // instead of into the player's mesh backdrop.
+        if (!landscape && !window.large && com.music.spotui.data.preferences.ImmersivePlayerCoverPref.fullScreen) {
+            HeroCoverBlur(
+                url = shownCoverUrl,
+                heroHeight = heroTwinHeight,
+                visibility = { (1f - collapse.value) * (1f - canvasOpen.value) },
+            )
+        }
         if (canvasUrl != null) {
             com.music.spotui.ui.screens.CanvasVideo(
                 url = canvasUrl,
@@ -775,18 +785,11 @@ fun ImmersivePlayer(
                     fun titleStart(): Dp = lerp(0.dp, THUMB_SIZE + 12.dp, p())
                     val scrolls by remember { derivedStateOf { collapse.value < 0.01f } }
 
-                    // Full-screen cover: the same cover, blurred, under the part that fades away, and
-                    // carried on (mirrored) below it to the bottom of the screen: the sharp cover
-                    // dissolves into itself instead of into the player's mesh backdrop.
+                    // Where the full-screen cover ends: the blurred twin behind the whole player (drawn
+                    // at the root, where nothing can cut it short) continues from there.
                     if (heroMode) {
-                        HeroCoverBlur(
-                            url = shownCoverUrl,
-                            width = maxWidth,
-                            top = -heroBleedTop,
-                            heroHeight = heroBleedTop + heroBottomInBox,
-                            screenHeight = playerHeight,
-                            visibility = { (1f - p()) * (1f - canvasOpen.value) },
-                        )
+                        val heroH = heroBleedTop + heroBottomInBox
+                        androidx.compose.runtime.SideEffect { if (heroTwinHeight != heroH) heroTwinHeight = heroH }
                     }
 
                     val panelAlpha = { ((p() - 0.6f) / 0.4f).coerceIn(0f, 1f) }
@@ -1130,43 +1133,24 @@ private fun PlayerBackdrop(
 }
 
 /**
- * The full-screen cover's blurred twin: the cover (same crop as the sharp one, so the two line up
- * pixel for pixel where it fades) from the top of the screen, then its mirror image under it,
- * stretched down to the bottom of the screen. A mirror is continuous at the seam, so there is no
- * edge to see; the controls sit on it with a light shade for the words.
- *
- * [top] is where the sharp cover starts, relative to the box this is placed in (above it: the
- * cover bleeds under the status bar), [heroHeight] how tall it is.
+ * The full-screen cover's blurred twin, behind the whole player: the cover (same crop as the
+ * sharp one, so the two line up where it fades) from the top of the screen, then its mirror image
+ * under it, stretched past the bottom of the screen. A mirror is continuous at the seam, so there
+ * is no edge to see; a light shade deepens down the page so the title and the controls read.
+ * [heroHeight] is how tall the sharp cover is.
  */
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 private fun HeroCoverBlur(
     url: String,
-    width: Dp,
-    top: Dp,
     heroHeight: Dp,
-    screenHeight: Dp,
     visibility: () -> Float,
 ) {
     if (url.isBlank() || heroHeight <= 0.dp) return
-    // The mirror only has to reach the bottom of the screen.
-    val belowHeight = (screenHeight - heroHeight).coerceAtLeast(0.dp)
-    val totalHeight = heroHeight + belowHeight
-    val stretch = if (belowHeight > 0.dp) belowHeight / heroHeight else 1f
     val saturate = remember { ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.2f) }) }
-    // Sized and placed by hand (as the cover's own box is): it starts above the box it sits in and
-    // reaches below it.
-    Box(
-        Modifier
-            .offset(y = top)
-            .layout { measurable, _ ->
-                val w = width.roundToPx()
-                val h = totalHeight.roundToPx()
-                val placeable = measurable.measure(Constraints.fixed(w, h))
-                layout(w, h) { placeable.place(0, 0) }
-            }
-            .graphicsLayer { alpha = visibility().coerceIn(0f, 1f) },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = visibility().coerceIn(0f, 1f) }) {
+        // The mirror reaches past the bottom of the screen, whatever the box measures.
+        val stretch = (((maxHeight - heroHeight).coerceAtLeast(heroHeight * 0.5f) + 160.dp) / heroHeight)
         Crossfade(targetState = url, animationSpec = tween(450), modifier = Modifier.fillMaxSize(), label = "heroBlur") { shown ->
             Box(Modifier.fillMaxSize()) {
                 // The cover, blurred, where the sharp one is.
@@ -1178,7 +1162,7 @@ private fun HeroCoverBlur(
                     modifier = Modifier.fillMaxWidth().height(heroHeight),
                     requestBuilderTransform = { it.override(HERO_BLUR_DECODE_PX).transform(HeroBlurTransformation) },
                 )
-                // ... and its mirror under it, stretched to the bottom of the screen.
+                // ... and its mirror under it, stretched down.
                 Box(
                     Modifier
                         .offset(y = heroHeight)
@@ -1198,12 +1182,11 @@ private fun HeroCoverBlur(
                         requestBuilderTransform = { it.override(HERO_BLUR_DECODE_PX).transform(HeroBlurTransformation) },
                     )
                 }
-                // A light shade that deepens down the page, so the title and the controls read.
                 Box(
                     Modifier
                         .offset(y = heroHeight * 0.55f)
                         .fillMaxWidth()
-                        .height((totalHeight - heroHeight * 0.55f).coerceAtLeast(0.dp))
+                        .height(maxHeight)
                         .background(HeroBlurShade),
                 )
             }
@@ -1215,8 +1198,8 @@ private const val HERO_BLUR_DECODE_PX = 128
 
 private val HeroBlurShade = Brush.verticalGradient(
     0.00f to Color.Transparent,
-    0.35f to Color.Black.copy(alpha = 0.18f),
-    1.00f to Color.Black.copy(alpha = 0.42f),
+    0.35f to Color.Black.copy(alpha = 0.10f),
+    1.00f to Color.Black.copy(alpha = 0.30f),
 )
 
 /** The blur of the full-screen cover's twin: lighter than the backdrop's, so it still reads as the cover. */
@@ -1368,8 +1351,15 @@ private fun RowScope.PlayerCredits(
         }
     }
     Spacer(Modifier.width(10.dp))
+    val likeShown = com.music.spotui.data.preferences.PlayerButtonsPref.shown(com.music.spotui.data.preferences.PlayerButtonsPref.Button.LIKE)
+    val moreShown = onMore != null && com.music.spotui.data.preferences.PlayerButtonsPref.shown(com.music.spotui.data.preferences.PlayerButtonsPref.Button.MORE)
     val actionsWidth by animateDpAsState(
-        if (onMore != null || onCollapseLyrics != null) 76.dp else 34.dp,
+        when {
+            onCollapseLyrics != null -> 76.dp
+            likeShown && moreShown -> 76.dp
+            likeShown || moreShown -> 34.dp
+            else -> 0.dp
+        },
         tween(if (com.music.spotui.ui.look.rememberReduceMotion()) 0 else PANEL_TRAVEL_MS),
         label = "lyricsHeaderActionsWidth",
     )
@@ -1379,14 +1369,14 @@ private fun RowScope.PlayerCredits(
     if (expanded) {
         LyricsFullscreenActions(onCollapse = { onCollapseLyrics?.invoke() })
     } else {
-    CircleGlyph(
+    if (likeShown) CircleGlyph(
         icon = if (state.liked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
         contentDescription = stringResource(if (state.liked) R.string.immersive_player_unlike else R.string.immersive_player_like),
         onClick = actions.toggleLike,
         active = state.liked,
     )
-    if (onMore != null) {
-        Spacer(Modifier.width(8.dp))
+    if (moreShown && onMore != null) {
+        if (likeShown) Spacer(Modifier.width(8.dp))
         CircleGlyph(
             icon = Icons.Rounded.MoreHoriz,
             contentDescription = stringResource(R.string.immersive_player_more),
